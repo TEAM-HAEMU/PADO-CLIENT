@@ -120,7 +120,7 @@
 
 | 이벤트 | 언제 | 속성 | 서버 |
 |---|---|---|---|
-| `drop_created` | 드랍 생성 성공 | `type`, `note_length`, `song_id`, `option_count`, `playlist_new`, `first_drop`, `region` / 상세만: `address`, `lat`, `lng` | |
+| `drop_created` | 드랍 생성 성공 | `type`, `note_length`, `has_photo`(음악 드랍에 사진을 붙였는지), `song_id`, `option_count`, `playlist_new`, `first_drop`, `region` / 상세만: `address`, `lat`, `lng` | |
 | `first_drop_created` | 그 계정의 첫 드랍 (내 드랍 목록이 비어 있었음) | `type` | |
 | `share_opened` | 공유 시작 (드랍 메뉴·드랍 완료·곡 메뉴) | `kind`(`drop`·`song`), `drop_id`, `song_id`, `source` | 예 |
 | `share_card` | 공유 카드 내보내기 | `target`, `style` | |

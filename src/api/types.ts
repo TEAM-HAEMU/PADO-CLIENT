@@ -208,6 +208,10 @@ export interface MusicDropDetail {
   previewUrl?: string | null;
   /** 서버가 찾은 드랍 자리의 장소 이름(카카오 — 가게·건물 등). 새 필드라 예전 서버·못 찾은 드랍은 없거나 null → 주소를 보여 준다 */
   placeName?: string | null;
+  /** 붙은 사진 주소. 없거나 운영에서 가렸으면 null (예전 서버는 필드가 없음) */
+  photoUrl?: string | null;
+  /** 운영에서 가린 사진이 있으면 true — 사진 대신 가림 표시를 보여 준다 */
+  photoHidden?: boolean;
 }
 
 export interface VoteOption {
@@ -283,10 +287,14 @@ interface CreateDropBase {
   address: string;
 }
 export type CreateDropBody =
-  | (CreateDropBase & { type: 'MUSIC'; songId: UUID })
+  /** photoId: 먼저 POST /droppings/photos로 올린 사진 (음악 드랍만) */
+  | (CreateDropBase & { type: 'MUSIC'; songId: UUID; photoId?: UUID })
   | (CreateDropBase & { type: 'VOTE'; topic: string; options: UUID[] })
   | (CreateDropBase & { type: 'PLAYLIST'; playlistId: UUID })
   | (CreateDropBase & { type: 'PLAYLIST'; playlistName: string; songIds: UUID[] });
+
+/** POST /droppings/photos 응답 — 드랍을 만들 때 photoId를 넘긴다. 붙이지 않은 사진은 서버가 하루 뒤 지운다 */
+export interface DropPhotoUpload { photoId: UUID; photoUrl: string }
 
 // ── 좋아요 보관함
 export interface LikedDrop {

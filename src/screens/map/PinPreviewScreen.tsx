@@ -2,6 +2,7 @@
  * 2.2 핀 미리보기 (바텀시트) — 음악 드랍. Figma 새 디자인 B 2.2(0:3820):
  * 흰 테두리 알약 모양 앨범 아트(주소 · 곡명, 가운데 재생) + 아래 반원 진행 링 · 겹친 한마디 카드 · 좋아요/댓글 · 음악 앱 바로가기.
  * 투표/플리 드랍은 지도에서 바로 상세 화면으로 간다.
+ * 사진을 붙인 드랍은 알약 뒤에 인화지가 비스듬히 꽂혀 있고, 누르면 앞으로 나온다 (시안 PhotoB).
  */
 import React from 'react';
 import { Image, ScrollView, useWindowDimensions, View } from 'react-native';
@@ -14,6 +15,7 @@ import { Avatar, Loading, Press, T } from '@/components/ui';
 import { ServiceGlyph } from '@/components/ui/Brand';
 import { Sheet } from '@/components/ui/Sheet';
 import { PreviewCredit } from '@/components/music/PreviewRow';
+import { PinPhotoBack, PinPhotoFront, usePinPhoto } from '@/components/drop/PinPhoto';
 import { CommentGlyph, HeartGlyph, MoreGlyph, PinGlyph, PlayCircleGlyph } from '@/components/player/glyphs';
 import { useCommentCount, useDrop, useDropPlace, useLikeCount, useSong, useToggleLike, useIsLiked } from '@/hooks/api';
 import type { RootScreen } from '@/navigation/types';
@@ -72,6 +74,7 @@ export default function PinPreviewScreen({ navigation, route }: RootScreen<'PinP
   // 짧은 화면에서 알약 아래 내용이 시트 최대 높이를 넘으면 그 부분만 스크롤 (알약 · 재생 버튼은 늘 보이게)
   const [viewH, setViewH] = React.useState(0);
   const [contentH, setContentH] = React.useState(0);
+  const photo = usePinPhoto();
   // 투표·플리 드랍은 넘겨받은 화면이 센다
   useDropOpenedEvent(dropId, 'MUSIC', music, source);
 
@@ -113,6 +116,7 @@ export default function PinPreviewScreen({ navigation, route }: RootScreen<'PinP
       header={
         <View style={{ width: ringW, height: capH + ringGap, alignItems: 'center' }}>
           {song.data ? <ProgressRing songId={song.data.id} width={ringW} height={ringW * (364 / 358)} top={capH + ringGap - ringW * (364 / 358)} /> : null}
+          <PinPhotoBack url={music.photoUrl} hidden={!!music.photoHidden} g={{ ringW, capW, capH }} flip={photo} />
           <View style={{ width: capW, height: capH, borderRadius: capW / 2, borderWidth: CAP_BORDER, borderColor: '#FFFFFF', overflow: 'hidden', backgroundColor: colors.card2 }}>
             {art ? <Image source={{ uri: artUrl(art, capH)! }} style={{ position: 'absolute', left: 0, top: 0, width: innerW, height: capH - CAP_BORDER * 2 }} resizeMode="cover" /> : null}
             <LinearGradient pointerEvents="none" colors={['rgba(4,9,22,0.55)', 'rgba(4,9,22,0.25)', 'rgba(4,9,22,0)']} locations={[0, 0.55, 1]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 120 }} />
@@ -138,6 +142,7 @@ export default function PinPreviewScreen({ navigation, route }: RootScreen<'PinP
               <PlayCircleGlyph size={PLAY} playing={preview.playing} />
             </Press>
           </View>
+          {!music.photoHidden ? <PinPhotoFront url={music.photoUrl} caption={song.data ? `${song.data.title} · ${song.data.artist}` : ''} g={{ ringW, capW, capH }} flip={photo} /> : null}
         </View>
       }
     >
