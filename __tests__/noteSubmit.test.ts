@@ -10,6 +10,13 @@ jest.mock('@/components/ui', () => require('./setup/screenEnv').mockHostModule()
 jest.mock('@/components/drop/glyphs', () => require('./setup/screenEnv').mockHostModule());
 jest.mock('@/components/drop/parts', () => require('./setup/screenEnv').mockHostModule());
 jest.mock('react-native-linear-gradient', () => () => null);
+jest.mock('@/components/drop/DropPhotoSlot', () => ({ DropPhotoSlot: () => null }));
+const mockRemovePhoto = jest.fn();
+const mockRetryPhoto = jest.fn();
+jest.mock('@/services/dropPhoto', () => ({
+  removeDraftPhoto: () => { mockRemovePhoto(); require('@/store/draft').useDraft.getState().set({ photo: null }); },
+  retryDraftPhoto: () => mockRetryPhoto(),
+}));
 jest.mock('@/hooks/useFocusedInputScroll', () => ({ useFocusedInputScroll: () => ({ ref: { current: null }, onFocus: () => {} }) }));
 jest.mock('@/hooks/api', () => {
   const { useMutation } = jest.requireActual('@tanstack/react-query');
@@ -174,4 +181,51 @@ test('주요 버튼은 스크롤 영역 밖(하단 고정)에 있고, 키보드�
   expect(count()).toBe(before);
   spy.mockRestore();
   r.unmount();
+});
+
+describe('사진 붙인 음악 드랍', () => {
+  test('올린 사진의 photoId를 같이 보낸다', async () => {
+    mockCreate.mockResolvedValue({});
+    act(() => { useDraft.getState().set({ photo: { uri: 'file:///a.jpg', status: 'done', photoId: 'photo-1', token: 1 } }); });
+    const r = render();
+    act(() => { submitButton(r).props.onPress(); });
+    await flush();
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ type: 'MUSIC', songId: 'song-1', photoId: 'photo-1' }));
+    act(() => { r.unmount(); });
+  });
+
+  test('사진이 없으면 photoId를 보내지 않는다', async () => {
+    mockCreate.mockResolvedValue({});
+    const r = render();
+    act(() => { submitButton(r).props.onPress(); });
+    await flush();
+    expect(mockCreate.mock.calls[0][0]).not.toHaveProperty('photoId');
+    act(() => { r.unmount(); });
+  });
+
+  test('사진을 올리는 중이면 기다리라고 알리고 만들지 않는다', async () => {
+    act(() => { useDraft.getState().set({ photo: { uri: 'file:///a.jpg', status: 'uploading', token: 2 } }); });
+    const r = render();
+    act(() => { submitButton(r).props.onPress(); });
+    await flush();
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(expect.stringContaining('사진을 올리는 중'));
+    act(() => { r.unmount(); });
+  });
+
+  test('사진을 못 올렸으면 묻고, 빼고 남기기를 고르면 사진 없이 만든다', async () => {
+    mockCreate.mockResolvedValue({});
+    act(() => { useDraft.getState().set({ photo: { uri: 'file:///a.jpg', status: 'failed', token: 3 } }); });
+    const r = render();
+    act(() => { submitButton(r).props.onPress(); });
+    await flush();
+    expect(mockCreate).not.toHaveBeenCalled();
+    const buttons = mockAlert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    act(() => { buttons.find(b => b.text === '사진 빼고 남기기')!.onPress!(); });
+    await flush();
+    expect(mockRemovePhoto).toHaveBeenCalled();
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(mockCreate.mock.calls[0][0]).not.toHaveProperty('photoId');
+    act(() => { r.unmount(); });
+  });
 });

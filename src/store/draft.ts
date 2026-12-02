@@ -2,6 +2,9 @@
 import { create } from 'zustand';
 import type { DropType, Song, UUID } from '@/api/types';
 
+/** 음악 드랍에 붙일 사진 — 고르자마자 올리고(uploading), 받은 photoId로 드랍을 만든다. token은 다시 고르면 이전 업로드 결과를 버리려고 */
+export interface DraftPhoto { uri: string; status: 'uploading' | 'done' | 'failed'; photoId?: UUID; token: number }
+
 export type PlaylistChoice = { kind: 'existing'; playlistId: UUID; name: string; art: string | null } | { kind: 'new'; name: string; songs: Song[] };
 
 interface Draft {
@@ -13,6 +16,7 @@ interface Draft {
   options: Song[];
   playlist: PlaylistChoice | null;
   content: string;
+  photo: DraftPhoto | null;
   /** 곡 추가 시트가 투표/새 플리 후보를 고를 때 결과를 여기로 */
   picked: Song[];
   start: (type: DropType) => void;
@@ -20,7 +24,7 @@ interface Draft {
   reset: () => void;
 }
 
-const empty = { type: 'MUSIC' as DropType, song: null, topic: '', options: [], playlist: null, content: '', picked: [] };
+const empty = { type: 'MUSIC' as DropType, song: null, topic: '', options: [], playlist: null, content: '', photo: null, picked: [] };
 let seq = 0;
 export const useDraft = create<Draft>(set => ({
   ...empty,

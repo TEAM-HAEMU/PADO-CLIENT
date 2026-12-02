@@ -3,7 +3,7 @@
  */
 import { api, request } from './client';
 import type {
-  AppNotification, BlockedUser, Comment, CreateDropBody, DropDetail, DropSummary, LikedDrop, MyProfile,
+  AppNotification, BlockedUser, Comment, CreateDropBody, DropDetail, DropPhotoUpload, DropSummary, LikedDrop, MyProfile,
   PlaylistDetail, PlaylistSummary, PushPlatform, PushSettings, PushSettingsResponse, RegisterBody, ReportReason, ReportTarget, SocialLoginBody, SocialLoginResponse, SocialProvider,
   SocialSignupBody, Song, Term, TokenPair, UpdateProfileBody, UserAgreement, UUID,
 } from './types';
@@ -60,6 +60,13 @@ export const dropApi = {
     api.get<{ droppings: DropSummary[] }>('/droppings', { query: { latitude, longitude, distance: distanceKm }, auth: 'optional' }).then(r => r.droppings),
   get: (id: UUID) => api.get<DropDetail>(`/droppings/${e(id)}`, { auth: 'optional' }),
   create: (body: CreateDropBody) => api.post('/droppings', body),
+  /** 드랍 사진 올리기 — JPEG 5MB까지. 서버가 위치 등 메타데이터를 지우고 photoId를 준다 */
+  uploadPhoto: (uri: string, name = 'drop-photo.jpg'): Promise<DropPhotoUpload> => {
+    if (env.useMock) return appMock().uploadDropPhoto(uri);
+    const form = new FormData();
+    form.append('image', { uri, type: 'image/jpeg', name } as unknown as Blob);
+    return api.post<DropPhotoUpload>('/droppings/photos', undefined, { form } as never);
+  },
   remove: (id: UUID) => api.delete(`/droppings/${e(id)}`),
   vote: (id: UUID, songId: UUID) => api.post(`/droppings/${e(id)}/vote`, { songId }),
   unvote: (id: UUID) => api.delete(`/droppings/${e(id)}/vote`),

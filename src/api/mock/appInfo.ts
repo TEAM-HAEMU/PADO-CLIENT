@@ -2,6 +2,7 @@
  * 목 응답 — 목 서버(mock/server)에 아직 없는 두 경로 (USE_MOCK=true일 때 endpoints가 직접 부른다).
  *  - GET /droppings/recent-album-images → 목 커버 9장
  *  - GET /settings/app-version → 개발용 플래그로 필수·선택 안내를 골라 본다 (기본: 안내 없음)
+ *  - POST /droppings/photos → 고른 사진 주소를 그대로 돌려준다. 실행 인자 `-PADO_MOCK_PHOTO fail`이면 실패
  *      iOS: 실행 인자 `-PADO_MOCK_UPDATE required|optional` (다시 빌드할 필요 없음)
  *      공통: .env `MOCK_APP_UPDATE=required|optional` (react-native-config, 다시 빌드)
  */
@@ -44,4 +45,14 @@ export async function appVersion(): Promise<AppVersionSetting[]> {
 export async function recentAlbumImages(): Promise<string[]> {
   await latency();
   return MOCK_COVERS.slice(0, 9);
+}
+
+let photoSeq = 0;
+/** 드랍 사진 올리기 흉내 — 조금 기다렸다가 고른 사진을 그대로 돌려준다 */
+export async function uploadDropPhoto(uri: string): Promise<{ photoId: string; photoUrl: string }> {
+  await latency();
+  await latency();
+  if (Platform.OS === 'ios' && Settings.get('PADO_MOCK_PHOTO') === 'fail') throw new Error('mock photo upload failed');
+  photoSeq += 1;
+  return { photoId: `00000000-0000-7000-8000-${String(photoSeq).padStart(12, '0')}`, photoUrl: uri };
 }

@@ -1,4 +1,4 @@
-/** 3.3 한마디 남기기 — Figma 'B 3.3 한마디 남기기' (고른 곡 · 한마디 입력 · 추천 문구) → POST /droppings */
+/** 3.3 한마디 남기기 — Figma 'B 3.3 한마디 남기기' (고른 곡 · 한마디 입력 · 추천 문구) → POST /droppings. 음악 드랍은 디스크 뒤에 사진 한 장 (시안 PhotoB) */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
 import { useIsMutating, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorMessage } from '@/api/errors';
 import type { CreateDropBody } from '@/api/types';
+import { DropPhotoSlot } from '@/components/drop/DropPhotoSlot';
 import { PinGlyph } from '@/components/drop/glyphs';
 import { DiscArt } from '@/components/drop/parts';
 import { Chip, PrimaryButton, T, TopBar } from '@/components/ui';
@@ -19,6 +20,7 @@ import { useFocusedInputScroll } from '@/hooks/useFocusedInputScroll';
 import { useKeyboardVisible } from '@/hooks/useKeyboardVisible';
 import { navigationRef } from '@/navigation/ref';
 import type { RootScreen } from '@/navigation/types';
+import { removeDraftPhoto, retryDraftPhoto } from '@/services/dropPhoto';
 import { currentCoords, preciseDropHint, PRECISE_DROP_TITLE, tooImpreciseToDrop, useLocation } from '@/services/location';
 import { usePreviewStore } from '@/services/preview';
 import { draftArt, useDraft } from '@/store/draft';
@@ -79,7 +81,17 @@ export default function NoteScreen({ navigation }: RootScreen<'Note'>) {
     const pos = coords;
     const base = { content: text.trim(), latitude: pos.latitude, longitude: pos.longitude, address: clampText(address || label || '현재 위치', 200) };
     let body: CreateDropBody;
-    if (draft.type === 'MUSIC' && draft.song) body = { ...base, type: 'MUSIC', songId: draft.song.id };
+    // 사진은 올리기가 끝난 것만 붙인다 — 올리는 중이면 기다리고, 못 올렸으면 빼고 남길지 묻는다
+    const photo = draft.type === 'MUSIC' ? useDraft.getState().photo : null; // 렌더 뒤 바뀐 상태(빼고 다시 남기기)까지
+    if (photo?.status === 'uploading') return toast('사진을 올리는 중이에요. 잠시만 기다려 주세요.');
+    if (photo?.status === 'failed') {
+      return dialog.alert('사진을 올리지 못했어요', '사진 없이 남기거나 다시 올릴 수 있어요.', [
+        { text: '다시 올리기', onPress: retryDraftPhoto },
+        { text: '사진 빼고 남기기', onPress: () => { removeDraftPhoto(); setTimeout(submit, 0); } },
+        { text: '취소', style: 'cancel' },
+      ]);
+    }
+    if (draft.type === 'MUSIC' && draft.song) body = { ...base, type: 'MUSIC', songId: draft.song.id, ...(photo?.photoId ? { photoId: photo.photoId } : {}) };
     else if (draft.type === 'VOTE') body = { ...base, type: 'VOTE', topic: draft.topic.trim(), options: draft.options.map(s => s.id) };
     else if (draft.playlist?.kind === 'existing') body = { ...base, type: 'PLAYLIST', playlistId: draft.playlist.playlistId };
     else if (draft.playlist?.kind === 'new') body = { ...base, type: 'PLAYLIST', playlistName: draft.playlist.name, songIds: draft.playlist.songs.map(s => s.id) };
@@ -92,7 +104,7 @@ export default function NoteScreen({ navigation }: RootScreen<'Note'>) {
       () => {
         // 첫 드랍 여부 — 내 드랍 목록을 받아 둔 경우에만 (모르면 null)
         const first = myDrops ? myDrops.length === 0 : null;
-        track('drop_created', { type: body.type, note_length: body.content.length, song_id: 'songId' in body ? body.songId : undefined, option_count: 'options' in body ? body.options.length : undefined, playlist_new: 'playlistName' in body, first_drop: first, region: regionOf(body.address), ...detailedOnly({ address: body.address, lat: body.latitude, lng: body.longitude }) });
+        track('drop_created', { type: body.type, note_length: body.content.length, has_photo: 'photoId' in body && !!body.photoId, song_id: 'songId' in body ? body.songId : undefined, option_count: 'options' in body ? body.options.length : undefined, playlist_new: 'playlistName' in body, first_drop: first, region: regionOf(body.address), ...detailedOnly({ address: body.address, lat: body.latitude, lng: body.longitude }) });
         if (first) track('first_drop_created', { type: body.type });
         // 공유 카드용 — 제목 줄은 곡명 · 아티스트 (투표는 주제 · 후보 수, 플리는 이름 · 곡 수)
         const sub = draft.type === 'MUSIC' ? draft.song?.artist ?? '' : draft.type === 'VOTE' ? `후보 ${draft.options.length}곡` : draft.playlist?.kind === 'new' ? `${draft.playlist.songs.length}곡` : '플레이리스트';
@@ -125,7 +137,16 @@ export default function NoteScreen({ navigation }: RootScreen<'Note'>) {
       <ScrollView ref={scroll.ref} keyboardDismissMode="interactive" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24 + gutter, paddingTop: compact ? 12 : 20, paddingBottom: 24, gap: compact ? 24 : 36 }} keyboardShouldPersistTaps="handled">
         <View style={{ gap: 20 }}>
           {/* 곡 고르기에서 틀어 둔 미리듣기가 있으면 아트를 눌러 일시정지/재개 */}
-          <DiscArt uri={art} size={100} mark={songLoaded} playing={songPlaying} onToggle={songLoaded ? () => usePreviewStore.getState().toggle() : undefined} style={{ alignSelf: 'flex-start' }} />
+          {draft.type === 'MUSIC' ? (
+            <DropPhotoSlot
+              photo={draft.photo}
+              size={100}
+              disc={<DiscArt uri={art} size={100} mark={songLoaded} playing={songPlaying} onToggle={songLoaded ? () => usePreviewStore.getState().toggle() : undefined} />}
+              style={{ alignSelf: 'flex-start' }}
+            />
+          ) : (
+            <DiscArt uri={art} size={100} mark={songLoaded} playing={songPlaying} onToggle={songLoaded ? () => usePreviewStore.getState().toggle() : undefined} style={{ alignSelf: 'flex-start' }} />
+          )}
           <View style={{ gap: 6 }}>
             <T numberOfLines={2} style={TXT14}>
               <T style={[TXT14, { color: colors.primary }]}>{head.name}</T>{head.tail}
