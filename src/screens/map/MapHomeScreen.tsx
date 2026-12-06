@@ -20,7 +20,7 @@ import { Art, Icon, Press, T } from '@/components/ui';
 import { env } from '@/config';
 import { qk, useNearbyDrops } from '@/hooks/api';
 import { useNearbyAutoplay } from '@/hooks/useNearbyAutoplay';
-import { useReleasePickOnSongChange } from '@/hooks/useReleasePickOnSongChange';
+import { useFollowPlayingSong } from '@/hooks/useFollowPlayingSong';
 import { useDropLock } from '@/hooks/useDropLock';
 import { useMapLive } from '@/hooks/useMapLive';
 import { useStoreWhile } from '@/hooks/useStoreWhile';
@@ -83,6 +83,8 @@ const dropKey = (d: DropSummary) => d.droppingId;
 const NEARBY_LIST = 12;
 // 고른 드랍으로 카메라를 옮기는 시간
 const FOCUS_MS = 500;
+// 지도를 끌거나 확대한 뒤 이 시간 안에는 재생 곡을 따라 카메라를 옮기지 않는다
+const FOLLOW_HOLD_MS = 1500;
 
 /** 거리순 주변 드랍 하나 — 드랍 · 지금 위치에서 거리(m) · 잠금 판정 */
 type NearbyItem = { d: DropSummary; m: number; lock: DropLock };
@@ -214,6 +216,8 @@ export default function MapHomeScreen({ navigation }: BottomTabScreenProps<TabPa
   }, []);
   // 지도가 움직이는 중 — 핀 물결 레이어는 화면 좌표가 고정이라 움직이기 시작하면 곧바로 숨긴다 (이 화면은 다시 그리지 않는다)
   const movingRef = useRef(false);
+  // 사용자가 지도를 마지막으로 끌거나 확대한 때 — 그 직후엔 재생 곡을 따라 카메라를 끌어당기지 않는다
+  const gestureAt = useRef(0);
   const ripples = useRef<PinRipplesHandle>(null);
   // 앱이 옮기는 카메라(드랍 고르기·내 위치·따라가기·묶음 누르기) — until까지는 움직이는 중 다시 고르기를 건너뛴다(도착 영역으로 미리 골랐다).
   // arrive: 도착하면 크게 그리고 말풍선을 띄울 드랍. 이동이 끝났다는 신호가 오지 않으면 timer가 대신한다
@@ -232,12 +236,15 @@ export default function MapHomeScreen({ navigation }: BottomTabScreenProps<TabPa
   // 그 영역으로 핀을 다시 고르고(핀이 전부 빠짐) 그 좌표로 지역 이름을 물었다. 돌아오면 내 위치로 다시 맞추며 새 영역이 온다
   const liveRef = useRef(live);
   liveRef.current = live;
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
   const onRegionChange = useCallback((r: Region, details?: { isGesture?: boolean }) => {
     if (!liveRef.current) return;
     if (!movingRef.current) { movingRef.current = true; ripples.current?.hide(); }
     const auto = autoMove.current;
     // 앱이 옮기던 중에 사용자가 손으로 잡으면 그때부터는 보통 끌기처럼 (도착 표시는 손을 뗄 때)
     if (auto && details?.isGesture) auto.until = 0;
+    if (details?.isGesture) gestureAt.current = Date.now();
     const now = Date.now();
     if (now - drawn.current.at < REPICK_MS || !repickWhileMoving(drawn.current.region, r, { autoUntil: auto?.until ?? null, now, isGesture: details?.isGesture, clustered: drawn.current.clustered })) return;
     drawAt(r, now);
@@ -325,10 +332,19 @@ export default function MapHomeScreen({ navigation }: BottomTabScreenProps<TabPa
   }, []);
   const selected = selectedId ? sorted.find(x => x.d.droppingId === selectedId) : undefined;
   useEffect(() => { if (!focused) clearSelection(); }, [focused, clearSelection]);
-  // 고른 곡이 끝나고 자동 재생·다음 곡으로 재생 곡이 바뀌면 고름을 푼다 — 고름 강조·말풍선이 재생 중이 아닌 곡에 남지 않게 (2026-11-20 TestFlight 제보).
-  // 재생 곡을 따라 고름을 옮기지는 않는다(지도가 저절로 움직이므로). 투표·플리·잠긴 드랍은 곡을 틀지 않으므로 보지 않는다
+  // 자동 재생·다음 곡으로 재생 곡이 바뀌면 그 곡의 드랍을 누른 것처럼 고르고 지도를 옮긴다 (2026-12-07 사용자 제보 — 핀을 눌러 들을 때처럼).
+  // 그 곡의 드랍이 지도 목록에 없으면 예전처럼 고름을 푼다 — 강조·말풍선이 재생 중이 아닌 곡에 남지 않게 (2026-11-20 TestFlight 제보).
+  // 지도가 안 보이거나 앱을 내렸을 땐 옮기지 않는다. 투표·플리·잠긴 드랍은 곡을 틀지 않으므로 고른 곡이 없다
   const pickedSong = selected && !selected.lock.locked && selected.d.type === 'MUSIC' ? selected.d.songId : null;
-  useReleasePickOnSongChange(selectedId, pickedSong, clearSelection);
+  useFollowPlayingSong(selectedId, pickedSong, {
+    targetOf: (key, dropId) => {
+      const open = latest.current.sorted.filter(x => !x.lock.locked && x.d.type === 'MUSIC' && x.d.songId === key);
+      return (open.find(x => x.d.droppingId === dropId) ?? open[0])?.d.droppingId ?? null;
+    },
+    canFollow: () => focusedRef.current && liveRef.current && AppState.currentState === 'active',
+    onFollow: id => followPlaying(id),
+    onRelease: clearSelection,
+  });
   const { activeId, bubbleId } = selectionLook(selectedId, arrivedId, nearestId);
   const bubble = bubbleId ? selected : undefined;
   // 고른 핀은 그릴 핀 목록(보이는 영역·개수 제한) 밖이어도 늘 그린다 — 누르는 즉시 (카메라가 옮겨 가는 동안 마커를 미리 만든다)
@@ -380,6 +396,18 @@ export default function MapHomeScreen({ navigation }: BottomTabScreenProps<TabPa
     }
     // 핀 미리보기와 같은 재생 — 같은 곡이면 이어서(처음부터 다시 틀지 않음). 투표·플리는 곡이 하나가 아니라 틀지 않는다
     if (d.type === 'MUSIC') startPreview({ id: d.songId, title: d.title, artist: d.artist, albumImagePath: d.albumImageUrl, previewUrl: d.previewUrl, dropId: d.droppingId }).catch(() => {});
+  };
+  // 재생 곡을 따라 고르기 — 누를 때처럼 고르고 지도를 옮기지만 다시 틀지는 않는다(이미 나오는 중). 자세히는 그 핀을 한 번 더 누를 때.
+  // 사용자가 지도를 끌거나 확대하는 중(직후 FOLLOW_HOLD_MS 포함)이면 카메라는 두고 고름·말풍선만 옮긴다
+  const followPlaying = (id: string) => {
+    const x = latest.current.sorted.find(p => p.d.droppingId === id);
+    if (!x || x.lock.locked) return;
+    latestSel.current = id;
+    setSelectedId(id);
+    prefetchDrop(id);
+    if (movingRef.current && !autoMove.current) gestureAt.current = Date.now();
+    if (Date.now() - gestureAt.current < FOLLOW_HOLD_MS) return arrive(id);
+    focusOn(x.d);
   };
   // 핀 누르기 — 마커가 다시 렌더되지 않게 고정 함수 하나 (누른 순간의 최신 목록·핸들러를 ref로 읽는다)
   const latest = useRef({ sorted, pickDrop, selectedId });
@@ -527,7 +555,7 @@ export default function MapHomeScreen({ navigation }: BottomTabScreenProps<TabPa
         showsBuildings={false}
         toolbarEnabled={false}
         pitchEnabled={false}
-        onPanDrag={() => { follow.current = false; if (autoMove.current) autoMove.current.until = 0; }}
+        onPanDrag={() => { follow.current = false; gestureAt.current = Date.now(); if (autoMove.current) autoMove.current.until = 0; }}
         onMapReady={() => setMapReady(true)}
         onRegionChange={onRegionChange}
         onRegionChangeComplete={onRegionChangeComplete}

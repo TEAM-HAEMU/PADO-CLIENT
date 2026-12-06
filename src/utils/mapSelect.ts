@@ -83,7 +83,7 @@ export type PickWatch = { dropId: string; songId: string; aired: boolean } | nul
  *  · 곡이 끝나 아무것도 안 나오는 동안(key 없음)·일시정지·같은 곡 다시 재생은 그대로 둔다
  *  · 고른 곡이 아직 재생되기 전(불러오는 중·미리듣기 없음)에 다른 곡이 바뀌는 건 고름과 상관없다 — 그대로 둔다
  *  · 음악이 아닌 드랍(투표·플리)과 잠긴 드랍은 처음부터 곡을 틀지 않으므로 pick을 null로 넘긴다 (추적하지 않음)
- * 재생 곡을 따라 고름을 옮기지는 않는다 — 지도가 저절로 움직이게 되므로 풀기만 한다.
+ * 재생 곡을 따라 고름을 옮기는 건 followSong이 정한다 — 여기서는 풀지 말지만.
  */
 export function watchPick(watch: PickWatch, pick: { dropId: string; songId: string } | null, key: string | null): { watch: PickWatch; release: boolean } {
   if (!pick) return { watch: null, release: false };
@@ -91,6 +91,19 @@ export function watchPick(watch: PickWatch, pick: { dropId: string; songId: stri
   if (key === pick.songId) return { watch: w.aired ? w : { ...w, aired: true }, release: false };
   if (key && w.aired) return { watch: null, release: true };
   return { watch: w, release: false };
+}
+
+/**
+ * 재생 곡이 바뀐 순간(key가 달라질 때만 부른다) 지도 고름을 어떻게 할지 (2026-12-07 사용자 제보: 자동 재생으로 다음 곡이 나와도 지도가 가만히 있다).
+ *  · 새 곡의 드랍(target — 지도 목록에 있는 열린 드랍, 지금 고른 드랍이 아님)이 있으면 그 드랍을 고른 것처럼 옮긴다(follow) — 핀을 누를 때처럼 지도 이동·말풍선
+ *  · 단 고른 음악 드랍의 곡이 아직 나오기 전(불러오는 중)이거나 지금 나오는 중이면 사용자가 고른 것이 먼저 — 옮기지 않는다
+ *  · 옮길 드랍이 없거나 지금 따라갈 수 없으면(canFollow — 지도가 안 보임 등) 예전 규칙(watchPick)대로 푼다
+ * 계기(주변 곡 자동 재생·미니 디스크 길게 누르기)는 가리지 않는다. 옮기면 watch는 비운다 — 새로 고른 드랍을 처음부터 센다
+ */
+export function followSong(watch: PickWatch, pick: { dropId: string; songId: string } | null, key: string | null, target: string | null, canFollow: boolean): { watch: PickWatch; release: boolean; follow: string | null } {
+  const r = watchPick(watch, pick, key);
+  if (!key || !target || !canFollow || (pick && !r.release)) return { ...r, follow: null };
+  return { watch: null, release: false, follow: target };
 }
 
 /**
