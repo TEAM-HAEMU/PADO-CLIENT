@@ -1,4 +1,4 @@
-/* 지도에서 직접 고른 곡이 끝나고 주변 곡 자동 재생이 다음 곡으로 넘어가면 고름이 풀린다 — 실제 미리듣기 스토어 + 자동 재생 훅 + 지도 화면과 같은 구독 (2026-11-20 TestFlight 제보) */
+/* 지도에서 직접 고른 곡이 끝나고 주변 곡 자동 재생이 다음 곡으로 넘어가면 고름이 그 곡의 드랍으로 옮겨 간다(지도에 없으면 풀린다) — 실제 미리듣기 스토어 + 자동 재생 훅 + 지도 화면과 같은 구독 (2026-11-20 TestFlight 제보 → 2026-12-07 사용자 제보) */
 let mockFind: (id: string) => Promise<{ previewUrl: string | null }>;
 jest.mock('react-native-video', () => 'Video');
 jest.mock('react-native/Libraries/Settings/Settings', () => ({ __esModule: true, default: { get: () => undefined } }));
@@ -10,7 +10,7 @@ jest.mock('@/store/prefs', () => ({ usePrefs: (sel: (s: { autoplayNearby: boolea
 import type { MusicDropSummary } from '@/api/types';
 import { useNearbyAutoplay } from '@/hooks/useNearbyAutoplay';
 import { startPreview, usePreviewStore } from '@/services/preview';
-import { useReleasePickOnSongChange } from '@/hooks/useReleasePickOnSongChange';
+import { useFollowPlayingSong } from '@/hooks/useFollowPlayingSong';
 const React = require('react') as typeof import('react');
 const TestRenderer = require('react-test-renderer') as typeof import('react-test-renderer');
 const { act } = TestRenderer;
@@ -20,13 +20,22 @@ const drop = (songId: string): MusicDropSummary => ({ songId, droppingId: `d-${s
 const loveBlur = drop('love');
 const rude = drop('rude');
 
-/** 지도 화면처럼 고른 드랍을 들고 있는 컴포넌트 — 풀리면 고른 게 없어진다 */
-function watchSelection(pick: { dropId: string; songId: string }) {
+/**
+ * 지도 화면처럼 고른 드랍을 들고 있는 컴포넌트 — 옮기면 새 드랍, 풀리면 고른 게 없어진다.
+ * onMap: 지도 목록에 있는 열린 음악 드랍의 곡 (드랍 id는 d-곡). canFollow: 지도가 보이고 앱이 앞인가
+ */
+function watchSelection(pick: { dropId: string; songId: string }, opts: { onMap?: string[]; canFollow?: boolean } = {}) {
   const sel = { id: pick.dropId as string | null };
+  const onMap = opts.onMap ?? ['love', 'rude'];
   const Picker = () => {
     const [id, setId] = React.useState<string | null>(pick.dropId);
     sel.id = id;
-    useReleasePickOnSongChange(id, id ? pick.songId : null, () => setId(null));
+    useFollowPlayingSong(id, id ? id.replace(/^d-/, '') : null, {
+      targetOf: key => (onMap.includes(key) ? `d-${key}` : null),
+      canFollow: () => opts.canFollow ?? true,
+      onFollow: setId,
+      onRelease: () => setId(null),
+    });
     return null;
   };
   let r: import('react-test-renderer').ReactTestRenderer;
@@ -56,13 +65,13 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-test('RUDE!를 직접 골라 듣다 곡이 끝나 자동 재생이 Love Blur를 틀면 고름이 풀린다 (강조 하나·말풍선 없음)', async () => {
+async function rudeThenAutoplay(opts: { onMap?: string[]; canFollow?: boolean } = {}) {
   // 가까운 순: Love Blur가 먼저. 고르기 전에 이미 자동 재생이 Love Blur를 틀고 있다
   mountAutoplay([loveBlur, rude]);
   await flush(1000);
   expect(st().key).toBe('love');
   // 목록에서 RUDE! 고르기 — pickDrop과 같은 순서 (고름 → 미리듣기)
-  const { sel, unsub } = watchSelection({ dropId: rude.droppingId, songId: 'rude' });
+  const { sel, unsub } = watchSelection({ dropId: rude.droppingId, songId: 'rude' }, opts);
   await act(async () => { await startPreview({ id: 'rude', title: 'rude', artist: 'x', dropId: rude.droppingId }); });
   expect(st().key).toBe('rude');
   expect(sel.id).toBe(rude.droppingId); // 고른 곡이 나오는 동안은 그대로
@@ -74,6 +83,23 @@ test('RUDE!를 직접 골라 듣다 곡이 끝나 자동 재생이 Love Blur를 
   await flush(1000);
   expect(st().key).not.toBeNull();
   expect(st().key).not.toBe('rude');
+  return { sel, unsub };
+}
+
+test('RUDE!를 직접 골라 듣다 곡이 끝나 자동 재생이 다음 곡을 틀면 고름이 그 곡의 드랍으로 옮겨 간다 (강조 하나·말풍선은 그 곡에)', async () => {
+  const { sel, unsub } = await rudeThenAutoplay();
+  expect(sel.id).toBe(`d-${st().key}`);
+  unsub();
+});
+
+test('다음 곡의 드랍이 지도 목록에 없으면 고름이 풀린다', async () => {
+  const { sel, unsub } = await rudeThenAutoplay({ onMap: ['rude'] });
+  expect(sel.id).toBeNull();
+  unsub();
+});
+
+test('지도가 안 보이거나 앱을 내린 동안 다음 곡으로 넘어가면 옮기지 않고 풀린다', async () => {
+  const { sel, unsub } = await rudeThenAutoplay({ canFollow: false });
   expect(sel.id).toBeNull();
   unsub();
 });
@@ -88,7 +114,7 @@ test('고른 곡이 끝나도 다음 곡이 나오지 않으면(자동 재생 �
   unsub();
 });
 
-test('고른 곡이 나오는 중에 다음 곡(미니 디스크 길게 누르기)으로 넘기면 풀린다', async () => {
+test('고른 곡이 나오는 중에 다음 곡(미니 디스크 길게 누르기)으로 넘기면 그 곡의 드랍으로 옮겨 간다', async () => {
   let next: () => void = () => {};
   const Probe = () => { next = useNearbyAutoplay([loveBlur, rude], true).next; return null; };
   const { sel, unsub } = watchSelection({ dropId: rude.droppingId, songId: 'rude' });
@@ -99,6 +125,6 @@ test('고른 곡이 나오는 중에 다음 곡(미니 디스크 길게 누르�
   act(() => next());
   await flush(1000);
   expect(st().key).toBe('love');
-  expect(sel.id).toBeNull();
+  expect(sel.id).toBe(loveBlur.droppingId);
   unsub();
 });

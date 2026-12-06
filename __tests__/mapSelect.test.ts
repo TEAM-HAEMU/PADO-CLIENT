@@ -1,7 +1,7 @@
 /* 지도에서 드랍 고르기 — 도착 영역 · 이동 중 다시 고르기 생략 · 도착 뒤 핀 크기·말풍선 · 거리 없는 핀 문구 */
 import type { DropSummary } from '@/api/types';
 import { needsRepick } from '@/utils/mapPins';
-import { alreadyThere, focusMove, pinSubtitle, regionOfBounds, repickWhileMoving, selectionLook, watchPick, type PickWatch } from '@/utils/mapSelect';
+import { alreadyThere, focusMove, followSong, pinSubtitle, regionOfBounds, repickWhileMoving, selectionLook, watchPick, type PickWatch } from '@/utils/mapSelect';
 
 const view = { latitude: 35.1575, longitude: 129.0604, latitudeDelta: 0.018, longitudeDelta: 0.012 };
 const pin = { latitude: 35.17, longitude: 129.07 };
@@ -152,5 +152,32 @@ describe('watchPick — 고른 곡이 끝나고 다른 곡으로 넘어가면 �
     expect(first.watch).toEqual({ ...rude, aired: true });
     const other = { dropId: 'd-love', songId: 'love' };
     expect(watchPick(first.watch, other, 'rude')).toEqual({ watch: { ...other, aired: false }, release: false });
+  });
+});
+
+describe('followSong — 재생 곡이 바뀌면 그 곡의 드랍으로 고름을 옮긴다 (2026-12-07 사용자 제보)', () => {
+  const rude = { dropId: 'd-rude', songId: 'rude' };
+  const aired: PickWatch = { ...rude, aired: true };
+  test('고른 곡이 나온 뒤 자동 재생·다음 곡으로 바뀌면 새 곡의 드랍으로 옮긴다 (풀지 않음)', () => {
+    expect(followSong(aired, rude, 'love', 'd-love', true)).toEqual({ watch: null, release: false, follow: 'd-love' });
+  });
+  test('아무것도 고르지 않았거나 곡을 틀지 않는 드랍(투표·플리·잠김)을 골라 둔 때도 새 곡의 드랍으로', () => {
+    expect(followSong(null, null, 'love', 'd-love', true).follow).toBe('d-love');
+  });
+  test('고른 곡이 아직 나오기 전(불러오는 중)이면 다른 곡이 바뀌어도 사용자가 고른 그대로', () => {
+    expect(followSong(null, rude, 'love', 'd-love', true)).toEqual({ watch: { ...rude, aired: false }, release: false, follow: null });
+  });
+  test('고른 곡이 지금 나오는 중이면 그대로', () => {
+    expect(followSong(null, rude, 'rude', 'd-other', true).follow).toBeNull();
+  });
+  test('새 곡의 드랍이 지도에 없으면 예전처럼 푼다', () => {
+    expect(followSong(aired, rude, 'love', null, true)).toEqual({ watch: null, release: true, follow: null });
+  });
+  test('지도가 안 보이거나 앱을 내렸으면 옮기지 않고 예전처럼 푼다', () => {
+    expect(followSong(aired, rude, 'love', 'd-love', false)).toEqual({ watch: null, release: true, follow: null });
+    expect(followSong(null, null, 'love', 'd-love', false).follow).toBeNull();
+  });
+  test('곡이 끝나 아무것도 안 나오면 그대로', () => {
+    expect(followSong(aired, rude, null, null, true)).toEqual({ watch: aired, release: false, follow: null });
   });
 });
